@@ -1,58 +1,45 @@
 'use strict';
 
-const get = (id) => document.getElementById(id);
-const fileInput = get('file');
-const drop = get('drop');
-const recognized = get('recognized');
-const modeButtons = document.querySelectorAll('[data-mode]');
-const selectors = [get('choose'), get('replace'), get('example')];
-const supported = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/bmp', 'image/x-ms-bmp']);
+const status = document.querySelector('#status');
+const total = document.querySelector('#total');
+const numbers = document.querySelector('#numbers');
 const formatInteger = new Intl.NumberFormat('en-US');
-const asset = (path) => new URL(path, document.baseURI).href;
 
 let worker;
-let example;
-let currentURL;
+let pendingImage;
 let busy = false;
-let mode = 'numbers';
 
-function setStatus(message, isError = false) {
-  get('status').textContent = message;
-  get('status').toggleAttribute('data-error', isError);
+function setStatus(message, error = false) {
+  status.textContent = message;
+  status.toggleAttribute('data-error', error);
 }
 
-function updateButtons() {
-  const ready = Boolean(worker) && !busy;
-  for (const button of selectors) button.disabled = !ready;
-  get('example').disabled = !ready || !example;
-  get('clear').disabled = busy;
-  get('copy').disabled = !recognized.value.trim();
+function clearResult() {
+  total.textContent = '—';
+  numbers.textContent = '';
+  numbers.hidden = true;
 }
 
-function updateSum() {
-  const details = get('details');
-  const total = get('total');
+function updateSum(text) {
   const values = [];
-  let badLine = 0;
+  const lines = text.trim().split(/\r?\n/);
 
-  for (const [index, raw] of recognized.value.split(/\r?\n/).entries()) {
-    const line = raw.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
-    if (!line) continue;
-    const match = /^([+\-−]?)(?:(\d+)(?:\.(\d+))?|\.(\d+))$/.exec(line);
+  for (const [index, line] of lines.entries()) {
+    const value = line.trim();
+    if (!value) continue;
+    const match = /^([+\-−]?)(?:(\d+)(?:\.(\d+))?|\.(\d+))$/.exec(value);
     if (!match) {
-      badLine = index + 1;
-      break;
+      setStatus(`Line ${index + 1} is unclear. Try a tighter screenshot.`, true);
+      return;
     }
     const [, sign, integer = '0', afterPoint, fractionOnly] = match;
     const fraction = afterPoint || fractionOnly || '';
     const amount = BigInt(integer + fraction);
-    values.push({ amount: /[-−]/.test(sign) ? -amount : amount, places: fraction.length });
+    values.push({ amount: /[-−]/.test(sign) ? -amount : amount, places: fraction.length, text: value });
   }
 
-  details.toggleAttribute('data-error', Boolean(badLine));
-  if (badLine || values.length === 0) {
-    total.textContent = '—';
-    details.textContent = badLine ? `Check line ${badLine}` : 'Waiting for numbers';
+  if (!values.length) {
+    setStatus('No numbers found. Try a clearer screenshot.', true);
     return;
   }
 
@@ -64,147 +51,128 @@ function updateSum() {
   const absolute = sum < 0n ? -sum : sum;
   const decimal = places ? '.' + String(absolute % units).padStart(places, '0') : '';
   total.textContent = (sum < 0n ? '−' : '') + formatInteger.format(absolute / units) + decimal;
-  details.textContent = values.length === 1 ? '1 number' : `${values.length} numbers`;
+  numbers.textContent = values.map((value) => value.text).join(' · ');
+  numbers.hidden = false;
+  setStatus(values.length === 1 ? '1 number read' : `${values.length} numbers read`);
 }
 
-function showImage(blob, name) {
-  if (currentURL) URL.revokeObjectURL(currentURL);
-  currentURL = URL.createObjectURL(blob);
-  get('preview').src = currentURL;
-  get('filename').textContent = name;
-  get('figure').hidden = false;
-  get('drop-empty').hidden = true;
-  get('clear').hidden = false;
-  get('replace').hidden = false;
-}
-
-async function readImage(blob, name = blob.name) {
-  if (!worker || busy) return;
-
-  const typeOkay = supported.has(blob.type) ||
-    (!blob.type && /\.(?:png|jpe?g|webp|bmp)$/i.test(name));
-  if (!typeOkay || !blob.size) {
-    setStatus('Choose a PNG, JPG, WebP or BMP image.', true);
-    return;
+function splitInkFromBackground(histogram, count, luminance) {
+  let dark = 0;
+  let darkLuminance = 0;
+  let bestScore = -1;
+  let first = 0;
+  let last = 0;
+  for (let level = 0; level < 255; level++) {
+    dark += histogram[level];
+    darkLuminance += level * histogram[level];
+    const light = count - dark;
+    if (!dark || !light) continue;
+    const gap = (luminance - darkLuminance) / light - darkLuminance / dark;
+    const score = dark * light * gap * gap;
+    if (score > bestScore) {
+      bestScore = score;
+      first = last = level;
+    } else if (score === bestScore) {
+      last = level;
+    }
   }
+  const threshold = (first + last) >> 1;
+  const darkPixels = histogram.subarray(0, threshold + 1)
+    .reduce((sum, pixels) => sum + pixels, 0);
+  return { threshold, darkInk: darkPixels <= count / 2 };
+}
 
+async function highContrastImage(image) {
+  const bitmap = await createImageBitmap(image);
+  const border = 12;
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width + 2 * border;
+  canvas.height = bitmap.height + 2 * border;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, border, border);
+  const frame = context.getImageData(border, border, bitmap.width, bitmap.height);
+  bitmap.close();
+
+  // Remove pale row shading before OCR so short minus signs stand out.
+  const { data } = frame;
+  const histogram = new Uint32Array(256);
+  let luminance = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const gray = (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) >> 8;
+    data[i] = gray;
+    histogram[gray]++;
+    luminance += gray;
+  }
+  const { threshold, darkInk } = splitInkFromBackground(histogram, data.length / 4, luminance);
+  for (let i = 0; i < data.length; i += 4) {
+    const ink = (data[i] <= threshold) === darkInk;
+    data[i] = data[i + 1] = data[i + 2] = ink ? 0 : 255;
+  }
+  context.putImageData(frame, border, border);
+  return canvas;
+}
+
+async function readPendingImage() {
+  if (!worker || busy || !pendingImage) return;
   busy = true;
-  showImage(blob, name);
-  recognized.value = '';
-  recognized.readOnly = true;
-  updateSum();
-  updateButtons();
-  setStatus('Reading the image…');
-
+  const image = pendingImage;
+  pendingImage = undefined;
+  clearResult();
+  setStatus('Reading screenshot…');
   try {
-    await worker.setParameters({ tessedit_pageseg_mode: mode === 'numbers' ? '6' : '3' });
-    const { data: { text } } = await worker.recognize(blob);
-    recognized.value = text.trim();
-    setStatus(recognized.value ? 'Image processed locally.' : 'No readable text found.');
+    const prepared = await highContrastImage(image);
+    const { data: { text } } = await worker.recognize(prepared);
+    if (!pendingImage) updateSum(text);
   } catch (error) {
-    setStatus('Could not read this image. Try a different file.', true);
+    if (!pendingImage) setStatus('Could not read the screenshot. Try pasting it again.', true);
     console.error(error);
   } finally {
     busy = false;
-    recognized.readOnly = false;
-    updateSum();
-    updateButtons();
+    void readPendingImage();
   }
 }
 
-function clearImage() {
-  if (currentURL) URL.revokeObjectURL(currentURL);
-  currentURL = undefined;
-  get('preview').removeAttribute('src');
-  get('filename').textContent = '';
-  get('figure').hidden = true;
-  get('drop-empty').hidden = false;
-  get('clear').hidden = true;
-  get('replace').hidden = true;
-  recognized.value = '';
-  setStatus('Ready to read an image.');
-  updateSum();
-  updateButtons();
-  get('choose').focus();
-}
-
-for (const button of [get('choose'), get('replace')]) {
-  button.addEventListener('click', () => fileInput.click());
-}
-fileInput.addEventListener('change', () => {
-  const file = fileInput.files[0];
-  fileInput.value = '';
-  if (file) void readImage(file);
-});
-drop.addEventListener('dragover', (event) => {
-  event.preventDefault();
-  drop.toggleAttribute('data-dragging', Boolean(worker) && !busy);
-});
-drop.addEventListener('dragleave', () => drop.removeAttribute('data-dragging'));
-drop.addEventListener('drop', (event) => {
-  event.preventDefault();
-  drop.removeAttribute('data-dragging');
-  const [file] = event.dataTransfer.files;
-  if (file) void readImage(file);
-});
-get('example').addEventListener('click', () => {
-  if (example) void readImage(example, 'Example numbers.png');
-});
-get('clear').addEventListener('click', clearImage);
-recognized.addEventListener('input', () => {
-  updateSum();
-  updateButtons();
-});
-for (const button of modeButtons) {
-  button.addEventListener('click', () => {
-    mode = button.dataset.mode;
-    for (const other of modeButtons) {
-      other.setAttribute('aria-pressed', String(other === button));
-    }
-    get('sum-card').hidden = mode !== 'numbers';
-    get('text-note').hidden = mode !== 'text';
-    get('guidance').textContent = mode === 'numbers'
-      ? 'Use one number per line. You can correct any OCR errors above.'
-      : 'Hebrew and English are supported. You can edit the text above.';
-  });
-}
-
-get('copy').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(recognized.value);
-    setStatus('Text copied.');
-  } catch {
-    recognized.focus();
-    recognized.select();
-    setStatus('Text selected. Press Ctrl+C or Command+C to copy it.');
+document.addEventListener('paste', (event) => {
+  const clipboard = event.clipboardData;
+  if (!clipboard) return;
+  const item = [...clipboard.items].find((entry) => (
+    entry.kind === 'file' && entry.type.startsWith('image/')
+  ));
+  const image = (item && item.getAsFile()) || [...clipboard.files].find((file) => file.type.startsWith('image/'));
+  if (!image || !image.size) {
+    if (!busy) setStatus('Copy a screenshot, then paste it here.', true);
+    return;
   }
+  event.preventDefault();
+  pendingImage = image;
+  if (!worker) setStatus('Screenshot received. Loading OCR…');
+  void readPendingImage();
 });
 
-async function loadHostedAssets() {
-  const sampleDownload = fetch(asset('./examples/numbers.png'))
-    .then((response) => response.ok ? response.blob() : undefined)
-    .catch(() => undefined);
-  const engine = await Tesseract.createWorker(['eng', 'heb'], 1, {
-    workerPath: asset('./vendor/worker.min.js'),
-    corePath: asset('./vendor/core'),
-    langPath: asset('./vendor/lang'),
+async function loadHostedWorker() {
+  const path = (file) => new URL(file, document.baseURI).href;
+  return Tesseract.createWorker('eng', 1, {
+    workerPath: path('./vendor/worker.min.js'),
+    corePath: path('./vendor/core'),
+    langPath: path('./vendor/lang'),
     workerBlobURL: true,
     cacheMethod: 'none',
     errorHandler: (error) => console.error(error)
   });
-  return { engine, sample: await sampleDownload };
 }
 
 async function start() {
   try {
-    const loadAssets = globalThis.loadImageReaderAssets || loadHostedAssets;
-    const { engine, sample } = await loadAssets();
-    example = sample;
+    const loadWorker = globalThis.loadImageReaderWorker || loadHostedWorker;
+    const engine = await loadWorker();
+    await engine.setParameters({ tessedit_pageseg_mode: '6' });
     worker = engine;
-    setStatus('Ready to read an image.');
-    updateButtons();
+    setStatus('Ready to paste');
+    void readPendingImage();
   } catch (error) {
-    setStatus('The OCR engine could not start. Check that the site assets are available, then reload.', true);
+    setStatus('Could not start OCR. Reload the page and try again.', true);
     console.error(error);
   }
 }

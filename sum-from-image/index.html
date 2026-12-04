@@ -3,76 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
-  <meta name="description" content="Extract Hebrew and English text from an image and add numbers directly in your browser.">
-  <title>Image Reader</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+  <meta name="description" content="Paste a screenshot of a column of numbers to add them on your device.">
+  <title>Sum from Image</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./styles.css">
   <script defer src="./vendor/tesseract.min.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="shell topbar-inner">
-      <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i></span>Image Reader</div>
-      <div class="privacy"><span class="lock" aria-hidden="true"></span>On-device processing</div>
-    </div>
-  </header>
-
-  <main class="shell">
-    <div class="intro">
-      <h1>Read text from an image</h1>
-      <p>Extract Hebrew and English text or add a list of numbers.</p>
-    </div>
-
-    <div class="workspace">
-      <section class="panel source" aria-labelledby="image-heading">
-        <div class="section-head">
-          <h2 id="image-heading">Image</h2>
-          <button class="subtle" type="button" id="clear" hidden>Clear</button>
+  <main>
+    <h1>Sum from image</h1>
+    <p class="intro">Paste a screenshot with one number per line.</p>
+    <section class="card" aria-label="Screenshot sum">
+      <div class="paste-area" tabindex="0" aria-label="Paste a screenshot" aria-describedby="status">
+        <span class="clipboard" aria-hidden="true"></span>
+        <p><kbd>Ctrl</kbd><span aria-hidden="true"> + </span><kbd>V</kbd></p>
+        <p id="status" class="status" role="status">Loading OCR…</p>
+      </div>
+      <div class="result">
+        <div class="sum-row">
+          <span id="sum-label">Sum</span>
+          <output id="total" aria-labelledby="sum-label">—</output>
         </div>
-        <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/bmp,.png,.jpg,.jpeg,.webp,.bmp" hidden>
-        <div id="drop" class="drop">
-          <div class="drop-empty" id="drop-empty">
-            <span class="file-icon" aria-hidden="true"><i></i></span>
-            <p class="drop-title">Drop an image here</p>
-            <p class="formats">PNG, JPG, WebP or BMP</p>
-            <button class="primary" type="button" id="choose" disabled>Choose image</button>
-          </div>
-          <figure id="figure" hidden>
-            <img id="preview" alt="Selected image">
-            <figcaption id="filename"></figcaption>
-          </figure>
-        </div>
-        <div class="source-actions">
-          <button class="subtle" type="button" id="example" disabled>Try an example</button>
-          <button class="subtle" type="button" id="replace" hidden>Change image</button>
-        </div>
-        <p id="status" role="status" class="status">Loading the OCR engine…</p>
-      </section>
-
-      <section class="panel review" aria-labelledby="text-heading">
-        <div class="section-head">
-          <h2 id="text-heading">Recognized text</h2>
-          <button class="subtle" type="button" id="copy" disabled>Copy</button>
-        </div>
-        <div class="modes" role="group" aria-label="Result mode">
-          <button type="button" data-mode="numbers" aria-pressed="true">Add numbers</button>
-          <button type="button" data-mode="text" aria-pressed="false">Read text</button>
-        </div>
-        <label class="sr-only" for="recognized">Review and edit the recognized text</label>
-        <textarea id="recognized" dir="auto" spellcheck="false" placeholder="Recognized text will appear here."></textarea>
-        <p class="hint" id="guidance">Use one number per line. You can correct any OCR errors above.</p>
-        <div class="sum" id="sum-card">
-          <div>
-            <div class="sum-label">Sum</div>
-            <div class="sum-note" id="details" role="status">Waiting for numbers</div>
-          </div>
-          <output for="recognized" id="total" dir="ltr">—</output>
-        </div>
-        <div class="text-note" id="text-note" hidden>Review the text above, then copy it when it’s ready.</div>
-      </section>
-    </div>
+        <p id="numbers" class="numbers" hidden></p>
+      </div>
+    </section>
+    <p class="privacy">Processed on your device.</p>
   </main>
 </body>
 </html>
