@@ -80,3 +80,40 @@ export async function extractPage(entry,num,settings,getWorker){
 export function ocrWorker(lang){
   return Tesseract.createWorker(lang,1,{workerPath:local('vendor/ocr/worker.min.js'),corePath:local('vendor/ocr/core'),langPath:local('vendor/ocr/lang'),cacheMethod:'none',workerBlobURL:false});
 }
+
+// Preview and export use identical bitmap coordinates, including page rotation.
+export const redactionResolution=2400;
+
+export function paintStroke(ctx,stroke,from=0){
+  const points=stroke.points;
+  ctx.fillStyle=ctx.strokeStyle='#000';
+  ctx.lineWidth=stroke.width;
+  ctx.lineJoin=ctx.lineCap='round';
+  const [x,y]=points[from];
+  ctx.beginPath();
+  if(points.length===1){
+    ctx.arc(x,y,stroke.width/2,0,2*Math.PI);
+    ctx.fill();
+  }else{
+    ctx.moveTo(x,y);
+    for(let i=from+1;i<points.length;i++)ctx.lineTo(...points[i]);
+    ctx.stroke();
+  }
+}
+
+export async function redactedPDF(entries,marks,onPage){
+  const doc=await PDFLib.PDFDocument.create();
+  for(const [i,entry] of entries.entries()){
+    onPage(i+1);
+    const {page,viewport,canvas}=await render(entry,redactionResolution);
+    try{
+      for(const stroke of marks[i])paintStroke(canvas.getContext('2d'),stroke);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      if(!blob)throw Error('שמירת תמונת העמוד נכשלה');
+      const image=await doc.embedPng(await blob.arrayBuffer());
+      const {width,height}=page.getViewport({scale:1,rotation:viewport.rotation});
+      doc.addPage([width,height]).drawImage(image,{x:0,y:0,width,height});
+    }finally{canvas.width=canvas.height=1}
+  }
+  return new Blob([await doc.save()],{type:'application/pdf'});
+}

@@ -4,8 +4,9 @@
 <header><div class="brand"><span class="mark">▤</span> תיק עבודה</div><span>עיבוד מקומי במחשב</span></header>
 <main><div class="head"><div><h1>כלי PDF</h1><p>ארגון מסמכים וחילוץ טבלאות לאקסל</p></div></div>
 <div class="command-bar">
-<nav aria-label="מצב עבודה"><button id="orgTab" aria-pressed="true">ארגון עמודים</button><button id="excelTab" aria-pressed="false">המרה לאקסל</button></nav>
+<nav aria-label="מצב עבודה"><button id="orgTab" aria-pressed="true">ארגון עמודים</button><button id="excelTab" aria-pressed="false">המרה לאקסל</button><button id="redact" aria-pressed="false">השחרת מידע אישי</button></nav>
 <div class="toolbar"><button id="add" class="primary">＋ הוספת קבצים</button></div>
+<div id="redactTools" class="toolbar" hidden><button id="openBrush" hidden>פתיחת עורך ההשחרה</button></div>
 <div id="organizerTools">
   <div class="toolbar organizer-settings">
     <button id="undo" hidden>ביטול פעולה</button>
@@ -40,5 +41,23 @@
 <div class="panes"><section><h2>מסמך המקור</h2><div id="source"><img id="scan" alt="העמוד הנבדק"><div id="overlay"></div></div></section><section><h2>טבלה לחישוב</h2><div id="grid"></div><p id="checks"></p></section></div>
 </div></section></main>
 <input hidden id="files" type="file" accept=".pdf,.jpg,.jpeg,.png" multiple>
+<dialog id="redaction" aria-labelledby="redactTitle">
+  <h2 id="redactTitle">השחרת מידע אישי</h2>
+  <div class="toolbar">
+    <button id="redactSave" class="primary">החלת ההשחרה והורדת PDF</button>
+    <button id="redactUndo">ביטול משיכה</button>
+    <button id="redactClose">סגירה</button>
+  </div>
+  <div class="toolbar">
+    <div class="redact-pages" role="group" aria-label="ניווט בין עמודים">
+      <button type="button" id="redactPrev" aria-label="העמוד הקודם" title="העמוד הקודם">→</button>
+      <span id="redactPage" aria-live="polite"></span>
+      <button type="button" id="redactNext" aria-label="העמוד הבא" title="העמוד הבא">←</button>
+    </div>
+    <label>עובי מברשת <input id="brushSize" type="range" min="4" max="64" value="20"></label>
+  </div>
+  <p id="redactMessage" role="status"></p>
+  <div class="redact-view"><canvas id="redactCanvas" aria-label="עמוד לסימון מידע אישי"></canvas></div>
+</dialog>
 <dialog id="dialog"><form method="dialog"><h2 id="dTitle"></h2><p id="dHelp"></p><textarea id="answer" rows="4"></textarea><div class="toolbar"><button value="cancel">ביטול</button><button value="ok" class="primary">אישור</button></div></form></dialog>
 <script src="vendor/pdf-lib.min.js"></script><script src="vendor/jszip.min.js"></script><script src="vendor/ocr/tesseract.min.js"></script><script type="module" src="app.js"></script></html>

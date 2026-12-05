@@ -1,13 +1,14 @@
-import {loadFile,render,outputPDF,extractPage,ocrWorker} from './documents.js';
+import {loadFile,render,outputPDF,redactedPDF,redactionResolution,paintStroke,extractPage,ocrWorker} from './documents.js';
 import {pageNumbers,rowsIn,detectCuts,makeGrid,checks,workbook} from './tables.js';
 const $=id=>document.getElementById(id);
-let pages=[], selected=new Set(), history=[], pending={action:'append'}, busy=false, excelMode=false, models=[], dirty=false, mode='', dragId='';
+let pages=[], selected=new Set(), history=[], pending={action:'append'}, busy=false, activeTab='organizer', models=[], dirty=false, mode='', dragId='';
 const thumbs=new Map();
 function status(msg,error=false){$('status').textContent=msg;$('status').classList.toggle('error',error)}
 function update(){
   const n=selected.size, has=!!pages.length;
   $('count').textContent=pages.length+' עמודים · '+n+' נבחרו';
   $('drop').hidden=has;
+  $('openBrush').hidden=!has;
   $('workspace').hidden=$('pageTools').hidden=!has;
   $('undo').hidden=!history.length;
   for(const card of $('cards').children){
@@ -114,7 +115,9 @@ async function ingest(files,{action,targetId}){
     next.splice(idx,1,...incoming);
   }else next.push(...incoming);
   if(!commit(next,action==='replace'?[...selected].map(id=>id===targetId?incoming[0].id:id):[]))return;
-  if(excelMode)await extractTables();else status('הקבצים נקראו');
+  if(activeTab==='redaction')await editRedactions();
+  else if(activeTab==='excel')await extractTables();
+  else status('הקבצים נקראו');
 }
 $('files').onchange=e=>run(()=>ingest([...e.target.files],pending));
 $('add').onclick=$('choose').onclick=()=>choose('append');
@@ -132,16 +135,22 @@ $('split').onclick=()=>run(async()=>{
   }
   download(await zip.generateAsync({type:'blob'}),'עמודים.zip');
 });
-function tab(excel){
-  excelMode=excel;
-  $('organizer').hidden=$('organizerTools').hidden=excel;
-  $('excel').hidden=$('excelTools').hidden=!excel;
-  $('orgTab').setAttribute('aria-pressed',!excel);
-  $('excelTab').setAttribute('aria-pressed',excel);
-  if(excel && pages.length && !models.length)return run(extractTables);
-  status(excel&&!pages.length?'יש להוסיף קבצים כדי להתחיל':'מוכן');
+function tab(name){
+  activeTab=name;
+  $('organizer').hidden=$('organizerTools').hidden=name!=='organizer';
+  $('excel').hidden=$('excelTools').hidden=name!=='excel';
+  $('redactTools').hidden=name!=='redaction';
+  for(const [id,view] of [['orgTab','organizer'],['excelTab','excel'],['redact','redaction']]){
+    $(id).setAttribute('aria-pressed',view===name);
+  }
+  if(name==='redaction' && pages.length)return run(editRedactions);
+  if(name==='excel' && pages.length && !models.length)return run(extractTables);
+  status(name!=='organizer' && !pages.length?'יש להוסיף קבצים כדי להתחיל':'מוכן');
 }
-$('orgTab').onclick=()=>tab(false);$('excelTab').onclick=()=>tab(true);
+$('orgTab').onclick=()=>tab('organizer');
+$('excelTab').onclick=()=>tab('excel');
+$('redact').onclick=()=>tab('redaction');
+$('openBrush').onclick=()=>run(editRedactions);
 function current(){return models[Number($('reviewPage').value)]}
 const rtl=()=>$('rtl').checked;
 function rebuild(m){m.grid=makeGrid(m,rtl())}
@@ -161,7 +170,7 @@ async function extractTables(){
 }
 const extractionSettings=[$('xr'),$('lang'),$('force')];
 for(const input of extractionSettings)input.onchange=()=>run(async()=>{
-  if(!excelMode || !pages.length)return;
+  if(activeTab!=='excel' || !pages.length)return;
   try{
     if(allowReset())await extractTables();
   }finally{
@@ -226,3 +235,112 @@ const commandBar=document.querySelector('.command-bar');
 new ResizeObserver(()=>{
   document.documentElement.style.scrollPaddingTop=(commandBar.offsetHeight+8)+'px';
 }).observe(commandBar);
+
+async function editRedactions(){
+  const dialog=$('redaction'), canvas=$('redactCanvas');
+  const previous=$('redactPrev'), nextPage=$('redactNext');
+  const save=$('redactSave'), undo=$('redactUndo'), close=$('redactClose'), message=$('redactMessage');
+  const entries=pages.slice(), marks=entries.map(()=>[]);
+  let index=Math.max(0,entries.findIndex(e=>selected.has(e.id)));
+  let base=null, pointer=null, working=false;
+  const ctx=canvas.getContext('2d');
+  const brush=$('brushSize');
+  function updateBrushCursor(){
+    const radius=Number(brush.value)/2;
+    const center=Math.ceil(radius)+2, size=center*2;
+    const circle='<circle cx="'+center+'" cy="'+center+'" r="'+radius+'" fill="none"';
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+'">'+
+      circle+' stroke="white" stroke-width="3"/>'+circle+' stroke="black" stroke-width="1"/></svg>';
+    canvas.style.cursor='url("data:image/svg+xml,'+encodeURIComponent(svg)+'") '+center+' '+center+', crosshair';
+  }
+  brush.oninput=updateBrushCursor;
+  updateBrushCursor();
+
+  function controls(){
+    previous.disabled=working || pointer!==null || index===0;
+    nextPage.disabled=working || pointer!==null || index===entries.length-1;
+    undo.disabled=working || pointer!==null || !base || !marks[index].length;
+    save.disabled=working || pointer!==null || !marks.some(strokes=>strokes.length);
+    close.disabled=working;
+  }
+  function redraw(){
+    ctx.drawImage(base,0,0);
+    for(const stroke of marks[index])paintStroke(ctx,stroke);
+  }
+  async function showPage(pageIndex){
+    index=pageIndex;
+    working=true;controls();
+    $('redactPage').textContent='עמוד '+(index+1)+' מתוך '+entries.length;
+    canvas.hidden=true;
+    base=null;
+    message.textContent='טוען עמוד…';
+    try{
+      const result=await render(entries[index],redactionResolution);
+      base=result.canvas;
+      canvas.width=base.width;canvas.height=base.height;
+      redraw();canvas.hidden=false;
+      canvas.parentElement.scrollTop=0;
+      message.textContent='כסו את המידע במלואו. לאחר ההחלה לא ניתן לבטל את ההשחרה בסביבת העבודה.';
+    }catch(error){message.textContent=error.message}
+    finally{working=false;controls()}
+  }
+  function point(event){
+    const box=canvas.getBoundingClientRect();
+    return [(event.clientX-box.left)*canvas.width/box.width,(event.clientY-box.top)*canvas.height/box.height];
+  }
+  canvas.onpointerdown=event=>{
+    if(working || !base || pointer!==null || event.button!==0)return;
+    canvas.setPointerCapture(event.pointerId);
+    pointer=event.pointerId;
+    const width=Number(brush.value)*canvas.width/canvas.getBoundingClientRect().width;
+    const stroke={width,points:[point(event)]};
+    marks[index].push(stroke);
+    paintStroke(ctx,stroke);controls();
+  };
+  canvas.onpointermove=event=>{
+    if(pointer!==event.pointerId)return;
+    const stroke=marks[index].at(-1);
+    stroke.points.push(point(event));
+    paintStroke(ctx,stroke,stroke.points.length-2);
+  };
+  canvas.onpointerup=event=>{
+    if(pointer!==event.pointerId)return;
+    canvas.onpointermove(event);
+    pointer=null;controls();
+  };
+  canvas.onlostpointercapture=event=>{if(pointer===event.pointerId){pointer=null;controls()}};
+  previous.onclick=()=>showPage(index-1);
+  nextPage.onclick=()=>showPage(index+1);
+  undo.onclick=()=>{marks[index].pop();redraw();controls()};
+  function dismiss(){
+    if(!working && (!marks.some(s=>s.length) || confirm('לסגור ולוותר על ההשחרות?')))dialog.close();
+  }
+  close.onclick=dismiss;
+  dialog.oncancel=event=>{event.preventDefault();dismiss()};
+  save.onclick=async()=>{
+    working=true;controls();
+    try{
+      const blob=await redactedPDF(entries,marks,n=>{message.textContent='יוצר עותק מושחר · עמוד '+n+' מתוך '+entries.length});
+      const name='מסמך-מושחר.pdf';
+      const next=await loadFile(new File([blob],name,{type:'application/pdf'}));
+      if(!allowReset()){message.textContent='השמירה בוטלה. אפשר להמשיך בעריכה.';return}
+      // A finalized redaction starts a clean workspace, including undo and OCR state.
+      pages=next;history=[];selected.clear();thumbs.clear();clearReview();
+      $('files').value='';
+      $('overlay').replaceChildren();$('reviewPage').replaceChildren();$('checks').textContent='';
+      drawCards();
+      download(blob,name);
+      status('העותק המושחר מוכן ונפתח בסביבת העבודה.');
+      dialog.close();
+    }catch(error){message.textContent=error.message}
+    finally{working=false;controls()}
+  };
+  const closed=new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+  dialog.showModal();
+  try{await showPage(index);await closed}
+  finally{
+    canvas.width=canvas.height=1;
+    canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onlostpointercapture=null;
+    brush.oninput=previous.onclick=nextPage.onclick=undo.onclick=close.onclick=save.onclick=dialog.oncancel=null;
+  }
+}

@@ -32,3 +32,13 @@
 
 #status:empty{display:none}
 
+
+#redaction { max-width: min(960px, 95vw); max-height: 95vh; }
+#redaction[open] { display: flex; flex-direction: column; }
+#redaction .toolbar, #redactMessage { margin: 4px 0; }
+.redact-view { overflow: auto; min-height: 0; background: #e9ebe6; }
+#redactCanvas { display: block; width: 100%; height: auto; touch-action: none; cursor: crosshair; }
+.redact-view { padding-inline: 12px; }
+
+.redact-pages { display: inline-flex; align-items: center; gap: 8px; }
+.redact-pages button { min-width: 44px; min-height: 44px; font-size: 1.2rem; }
