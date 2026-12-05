@@ -1,92 +1,44 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PDF Tools</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/pdf-lib/dist/pdf-lib.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <style>
-        body {
-            font-family: 'Inter', sans-serif;
-        }
-        .tool-card {
-            @apply bg-white shadow-xl rounded-xl p-6 md:p-8 transition-all duration-300 hover:shadow-2xl;
-        }
-        .btn {
-            @apply px-6 py-3 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50 transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
-        }
-        .file-input {
-            @apply block w-full text-sm text-slate-500
-                   file:mr-4 file:py-2 file:px-4
-                   file:rounded-lg file:border-0
-                   file:text-sm file:font-semibold
-                   file:bg-blue-50 file:text-blue-700
-                   hover:file:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-lg border border-gray-300 cursor-pointer;
-        }
-        .status-message {
-            @apply mt-4 text-sm p-3 rounded-md;
-        }
-        .status-success {
-            @apply bg-green-100 text-green-700;
-        }
-        .status-error {
-            @apply bg-red-100 text-red-700;
-        }
-        .status-info {
-            @apply bg-blue-100 text-blue-700;
-        }
-        /* Custom spinner */
-        .spinner {
-            @apply inline-block animate-spin rounded-full h-5 w-5 border-t-2 border-b-2 border-white;
-            margin-right: 0.5rem; /* 8px */
-        }
-    </style>
-</head>
-<body class="bg-gradient-to-br from-slate-100 to-sky-100 min-h-screen flex flex-col items-center justify-center p-4">
-
-    <div class="w-full max-w-4xl space-y-8">
-        <header class="text-center">
-            <h1 class="text-4xl md:text-5xl font-bold text-slate-800">PDF Toolbox</h1>
-            <p class="text-slate-600 mt-2 text-lg">Simple tools to manage your PDF files directly in your browser.</p>
-        </header>
-
-        <section id="merge-section" class="tool-card">
-            <h2 class="text-2xl font-semibold text-slate-700 mb-1">Merge PDFs</h2>
-            <p class="text-slate-500 mb-6 text-sm">Combine multiple PDF files into a single document.</p>
-            <div class="space-y-4">
-                <input type="file" id="merge-files" class="file-input" multiple accept=".pdf">
-                <button id="merge-btn" class="btn w-full md:w-auto">
-                    <span class="btn-text">Merge PDFs</span>
-                    <span class="spinner hidden"></span>
-                </button>
-                <div id="merge-status" class="status-message hidden"></div>
-            </div>
-        </section>
-
-        <section id="split-section" class="tool-card">
-            <h2 class="text-2xl font-semibold text-slate-700 mb-1">Split PDF</h2>
-            <p class="text-slate-500 mb-6 text-sm">Split each uploaded PDF into individual pages. Results are bundled into a ZIP file.</p>
-            <div class="space-y-4">
-                <input type="file" id="split-files" class="file-input" multiple accept=".pdf">
-                <button id="split-btn" class="btn w-full md:w-auto">
-                    <span class="btn-text">Split PDFs</span>
-                    <span class="spinner hidden"></span>
-                </button>
-                <div id="split-status" class="status-message hidden"></div>
-            </div>
-        </section>
-
-
+<!doctype html>
+<html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>תיק עבודה · כלי PDF</title>
+<link rel="stylesheet" href="style.css">
+<header><div class="brand"><span class="mark">▤</span> תיק עבודה</div><span>עיבוד מקומי במחשב</span></header>
+<main><div class="head"><div><h1>כלי PDF</h1><p>ארגון מסמכים וחילוץ טבלאות לאקסל</p></div></div>
+<div class="command-bar">
+<nav aria-label="מצב עבודה"><button id="orgTab" aria-pressed="true">ארגון עמודים</button><button id="excelTab" aria-pressed="false">המרה לאקסל</button></nav>
+<div class="toolbar"><button id="add" class="primary">＋ הוספת קבצים</button></div>
+<div id="organizerTools">
+  <div class="toolbar organizer-settings">
+    <button id="undo" hidden>ביטול פעולה</button>
+    <label>גודל תמונות <select id="size"><option value="a4">התאמה ל־A4</option><option value="original">גודל מקורי (96 DPI)</option></select></label>
+    <strong id="count"></strong>
+  </div>
+  <div id="pageTools" class="toolbar" hidden>
+    <button class="primary" id="save">שמירת PDF</button>
+    <button id="split">פצל</button>
+  </div>
+</div>
+<template id="pageCard">
+  <div class="card">
+    <button class="page-preview" draggable="true" type="button"><img alt="" draggable="false"><b></b><small dir="auto"></small></button>
+    <div class="page-actions" hidden>
+      <button type="button" class="download-page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></button>
+      <button type="button" class="replace-page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg></button>
+      <button type="button" class="delete-page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 10v7m4-7v7"/></svg></button>
     </div>
-
-    <footer class="text-center mt-12 pb-6">
-        <p class="text-sm text-slate-500">PDF operations are performed client-side. Your files are not uploaded to any server.</p>
-    </footer>
-
-    <script src="script.js" defer></script>
-</body>
-</html>
+  </div>
+</template>
+<div id="excelTools" hidden><div class="toolbar"><label>עמודים לחילוץ <input id="xr" dir="ltr" size="10" placeholder="כל העמודים"></label><label>שפת OCR <select id="lang"><option value="heb+eng">עברית ואנגלית</option><option value="heb">עברית</option><option value="eng">English</option></select></label><label><input id="force" type="checkbox"> הפעלת OCR גם על עמודי טקסט</label></div>
+<div id="reviewTools" hidden>
+  <div class="toolbar"><button id="crop">בחירת אזור טבלה</button><button id="whole">כל שטח העמוד</button><button id="addCol">הוספת גבול עמודה</button><button id="xlsx" class="primary">הורדת Excel</button></div>
+  <div class="toolbar"><label>עמוד לבדיקה <select id="reviewPage"></select></label><label><input id="rtl" type="checkbox" checked> עמודה ראשונה מימין</label><label><input type="checkbox" id="join" checked> איחוד עמודים לטבלה אחת</label><label><input id="repeat" type="checkbox"> דילוג על כותרת ראשונה זהה בעמודי המשך</label></div>
+</div></div>
+<p id="status" role="status" aria-live="polite">מוכן</p>
+</div>
+<section id="organizer"><div id="drop"><h2>גררו לכאן מסמכים</h2><p>PDF, JPG, PNG · אפשר להוסיף כמה קבצים יחד</p><button id="choose">בחירת קבצים</button></div>
+<div id="workspace" hidden><div id="cards"></div></div></section>
+<section id="excel" hidden><div id="review" hidden><p class="hint">גררו קו להפרדת עמודות. לחיצה כפולה על קו מסירה אותו. לחצו על תא כדי לראות את המקור ולערוך את הערך.</p>
+<div class="panes"><section><h2>מסמך המקור</h2><div id="source"><img id="scan" alt="העמוד הנבדק"><div id="overlay"></div></div></section><section><h2>טבלה לחישוב</h2><div id="grid"></div><p id="checks"></p></section></div>
+</div></section></main>
+<input hidden id="files" type="file" accept=".pdf,.jpg,.jpeg,.png" multiple>
+<dialog id="dialog"><form method="dialog"><h2 id="dTitle"></h2><p id="dHelp"></p><textarea id="answer" rows="4"></textarea><div class="toolbar"><button value="cancel">ביטול</button><button value="ok" class="primary">אישור</button></div></form></dialog>
+<script src="vendor/pdf-lib.min.js"></script><script src="vendor/jszip.min.js"></script><script src="vendor/ocr/tesseract.min.js"></script><script type="module" src="app.js"></script></html>
