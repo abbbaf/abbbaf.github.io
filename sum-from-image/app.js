@@ -268,9 +268,11 @@ async function start() {
 
     const engine = await loadWorker();
 
-    await engine.setParameters({
-      tessedit_pageseg_mode: '6'
-    });
+ await engine.setParameters({
+  tessedit_pageseg_mode: '6',
+  tessedit_char_whitelist: '0123456789,.-−+',
+  preserve_interword_spaces: '1'
+});
 
     worker = engine;
 
