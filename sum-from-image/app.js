@@ -55,13 +55,13 @@ function updateSum(text) {
 
   const maxPlaces = Math.max(...values.map(v => v.places));
 
-  const total = values.reduce((sum, v) => {
+  const amount = values.reduce((sum, v) => {
     return sum + v.amount * (10n ** BigInt(maxPlaces - v.places));
   }, 0n);
 
   const divisor = 10n ** BigInt(maxPlaces);
-  const negative = total < 0n;
-  const absolute = negative ? -total : total;
+  const negative = amount < 0n;
+  const absolute = negative ? - amount : amount;
 
   const whole = (absolute / divisor).toLocaleString('en-US');
 
@@ -71,7 +71,7 @@ function updateSum(text) {
 
   const result = `${negative ? '-' : ''}${whole}${fraction}`;
 
-  setStatus(`Total: ${result}`, false);
+  setStatus(`Tota: ${result}`, false);
   return result;
 }
 
