@@ -20,6 +20,7 @@ function clearResult() {
   numbers.hidden = true;
 }
 
+
 function updateSum(text) {
   const values = [];
   const lines = text.trim().split(/\r?\n/);
@@ -27,16 +28,52 @@ function updateSum(text) {
   for (const [index, line] of lines.entries()) {
     const value = line.trim();
     if (!value) continue;
+
+    // Accept numbers with or without thousands separators
     const match = /^([+\-−]?)(?:(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?|\.(\d+))$/.exec(value);
+
     if (!match) {
       setStatus(`Line ${index + 1} is unclear. Try a tighter screenshot.`, true);
       return;
     }
+
     const [, sign, integer = '0', afterPoint, fractionOnly] = match;
     const fraction = afterPoint || fractionOnly || '';
-    const amount = BigInt(integer + fraction);
-    values.push({ amount: /[-−]/.test(sign) ? -amount : amount, places: fraction.length, text: value });
+
+    // Remove commas before converting to BigInt
+    const amount = BigInt(integer.replace(/,/g, '') + fraction);
+
+    values.push({
+      amount: /[-−]/.test(sign) ? -amount : amount,
+      places: fraction.length,
+      text: value
+    });
   }
+
+  // Find the maximum number of decimal places
+  const maxPlaces = Math.max(0, ...values.map(v => v.places));
+
+  // Convert all values to the same decimal precision
+  const total = values.reduce((sum, v) => {
+    return sum + v.amount * (10n ** BigInt(maxPlaces - v.places));
+  }, 0n);
+
+  // Format the result
+  const divisor = 10n ** BigInt(maxPlaces);
+  const negative = total < 0n;
+  const absolute = negative ? -total : total;
+
+  const whole = (absolute / divisor).toLocaleString('en-US');
+  const fraction = maxPlaces > 0
+    ? '.' + (absolute % divisor).toString().padStart(maxPlaces, '0')
+    : '';
+
+  const result = `${negative ? '-' : ''}${whole}${fraction}`;
+
+  setStatus(`Total: ${result}`, false);
+  return result;
+}
+
 
   if (!values.length) {
     setStatus('No numbers found. Try a clearer screenshot.', true);
