@@ -21,6 +21,7 @@ function clearResult() {
 }
 
 
+
 function updateSum(text) {
   const values = [];
   const lines = text.trim().split(/\r?\n/);
@@ -29,7 +30,6 @@ function updateSum(text) {
     const value = line.trim();
     if (!value) continue;
 
-    // Accept numbers with or without thousands separators
     const match = /^([+\-−]?)(?:(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?|\.(\d+))$/.exec(value);
 
     if (!match) {
@@ -40,15 +40,41 @@ function updateSum(text) {
     const [, sign, integer = '0', afterPoint, fractionOnly] = match;
     const fraction = afterPoint || fractionOnly || '';
 
-    // Remove commas before converting to BigInt
     const amount = BigInt(integer.replace(/,/g, '') + fraction);
 
     values.push({
       amount: /[-−]/.test(sign) ? -amount : amount,
-      places: fraction.length,
-      text: value
+      places: fraction.length
     });
   }
+
+  if (values.length === 0) {
+    setStatus('No numbers found.', true);
+    return;
+  }
+
+  const maxPlaces = Math.max(...values.map(v => v.places));
+
+  const total = values.reduce((sum, v) => {
+    return sum + v.amount * (10n ** BigInt(maxPlaces - v.places));
+  }, 0n);
+
+  const divisor = 10n ** BigInt(maxPlaces);
+  const negative = total < 0n;
+  const absolute = negative ? -total : total;
+
+  const whole = (absolute / divisor).toLocaleString('en-US');
+
+  const fraction = maxPlaces > 0
+    ? '.' + (absolute % divisor).toString().padStart(maxPlaces, '0')
+    : '';
+
+  const result = `${negative ? '-' : ''}${whole}${fraction}`;
+
+  setStatus(`Total: ${result}`, false);
+  return result;
+}
+
 
   // Find the maximum number of decimal places
   const maxPlaces = Math.max(0, ...values.map(v => v.places));
