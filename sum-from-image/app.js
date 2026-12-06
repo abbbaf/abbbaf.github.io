@@ -27,7 +27,7 @@ function updateSum(text) {
   for (const [index, line] of lines.entries()) {
     const value = line.trim();
     if (!value) continue;
-    const match = /^([+\-−]?)(?:(\d+)(?:\.(\d+))?|\.(\d+))$/.exec(value);
+    const match = /^([+\-−]?)(?:(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?|\.(\d+))$/.exec(value);
     if (!match) {
       setStatus(`Line ${index + 1} is unclear. Try a tighter screenshot.`, true);
       return;
