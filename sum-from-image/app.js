@@ -27,6 +27,7 @@ function updateSum(text) {
 
   for (const [index, line] of lines.entries()) {
     const value = line.trim();
+    console.log('OCR LINE:', JSON.stringify(value));
     if (!value) continue;
 
     const match = /^([+\-−]?)(?:(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?|\.(\d+))$/.exec(value);
